@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 
-from PyPDF2 import PdfReader
+import fitz  # PyMuPDF
 from fpdf import FPDF
 
 import google.generativeai as genai
@@ -24,12 +24,12 @@ import google.generativeai as genai
 genai.configure(api_key="YOUR_GEMINI_API_KEY")
 model = genai.GenerativeModel("gemini-2.0-flash-lite")
 
-# =============== PDF Text Extraction ===============
+# =============== PDF Text Extraction with fitz (PyMuPDF) ===============
 def extract_text_from_pdf(pdf_path):
-    reader = PdfReader(pdf_path)
     text = ""
-    for page in reader.pages:
-        text += page.extract_text() or ""
+    doc = fitz.open(pdf_path)
+    for page in doc:
+        text += page.get_text()
     return text
 
 # =============== Improved Flashcard Parser ===============
@@ -37,29 +37,33 @@ def parse_flashcards(text):
     pattern = r"Question:\s*(.*?)\s*Answer:\s*(.*?)(?=Question:|$)"
     matches = re.findall(pattern, text, re.DOTALL | re.IGNORECASE)
     flashcards = [(q.strip(), a.strip()) for q, a in matches]
-    return flashcards[:4]
+    return flashcards[:10]  # ✅ Take up to 10
 
 # =============== Create Flashcards PDF ===============
 def create_flashcard_pdf(flashcards, output_path):
     pdf = FPDF(format='A4')
     pdf.add_font("DejaVu", "", "DejaVuSans.ttf", uni=True)
-    pdf.add_font("DejaVu", "B", "DejaVuSans-Bold.ttf", uni=True)
+    pdf.add_font("DejaVu", "", "DejaVuSans-Bold.ttf", uni=True)
 
-    width, height = 210, 297  # A4 size in mm
-    box_height = height / 4   # 4 flashcards per page
+    width, height = 210, 297  # A4 in mm
+    box_height = height / 4   # 4 per page
 
-    # Page 1: Questions
+    # Questions pages
     pdf.add_page()
     for i, (question, _) in enumerate(flashcards):
-        y_position = i * box_height
+        y_position = (i % 4) * box_height
+        if i > 0 and i % 4 == 0:
+            pdf.add_page()
         pdf.set_xy(10, y_position + 10)
         pdf.set_font("DejaVu", "", 14)
         pdf.multi_cell(w=190, h=10, txt=f"Q{i + 1}: {question}", border=1)
 
-    # Page 2: Answers
+    # Answers pages
     pdf.add_page()
     for i, (_, answer) in enumerate(flashcards):
-        y_position = i * box_height
+        y_position = (i % 4) * box_height
+        if i > 0 and i % 4 == 0:
+            pdf.add_page()
         pdf.set_xy(10, y_position + 10)
         pdf.set_font("DejaVu", "", 12)
         pdf.multi_cell(w=190, h=10, txt=f"A{i + 1}: {answer}", border=1)
@@ -80,12 +84,14 @@ class FlashcardGenerator(QWidget):
     def setup_ui(self):
         self.layout = QVBoxLayout(self)
 
-        self.info_label = QLabel("Select a PDF to generate flashcards:")
+        self.info_label = QLabel(
+            "This app will generate 10 flashcards automatically."
+        )
         self.layout.addWidget(self.info_label)
 
-        self.select_button = QPushButton("📂 Select PDF")
-        self.select_button.clicked.connect(self.select_pdf)
-        self.layout.addWidget(self.select_button)
+        self.generate_button = QPushButton("⚡ Generate Flashcards")
+        self.generate_button.clicked.connect(self.generate_flashcards)
+        self.layout.addWidget(self.generate_button)
 
         self.loading_label = QLabel("")
         self.layout.addWidget(self.loading_label)
@@ -102,23 +108,24 @@ class FlashcardGenerator(QWidget):
         self.save_button.setEnabled(False)
         self.layout.addWidget(self.save_button)
 
-    def select_pdf(self):
-        file_path, _ = QFileDialog.getOpenFileName(
-            self, "Open PDF", "", "PDF Files (*.pdf)"
-        )
-        if file_path:
-            self.generate_flashcards(file_path)
+    def generate_flashcards(self):
+        pdf_path = os.path.join(os.getcwd(), "leph101.pdf")
 
-    def generate_flashcards(self, file_path):
+        if not os.path.isfile(pdf_path):
+            QMessageBox.critical(
+                self, "Error", f"'leph101.pdf' not found in:\n{os.getcwd()}"
+            )
+            return
+
         self.loading_label.setText("⏳ Generating flashcards, please wait...")
         QApplication.processEvents()
 
         try:
-            text = extract_text_from_pdf(file_path)
+            text = extract_text_from_pdf(pdf_path)
 
             prompt = (
                 "You are a helpful flashcard generator.\n"
-                "Generate EXACTLY 4 flashcards.\n"
+                "Generate EXACTLY 10 flashcards.\n"
                 "Each must be in this format:\n"
                 "Question: [your question]\n"
                 "Answer: [your answer]\n"
@@ -154,7 +161,6 @@ class FlashcardGenerator(QWidget):
             self.loading_label.setText("")
 
     def display_flashcards(self):
-        # Clear previous
         for i in reversed(range(self.flashcard_layout.count())):
             widget = self.flashcard_layout.itemAt(i).widget()
             if widget:
