@@ -7,7 +7,7 @@ import pyttsx3
 
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QLabel, QVBoxLayout, QScrollArea,
-    QLineEdit, QHBoxLayout, QTextEdit, QPushButton
+    QLineEdit, QHBoxLayout, QTextEdit, QPushButton, QFrame
 )
 from PyQt6.QtGui import QPixmap, QImage
 from PyQt6.QtCore import Qt
@@ -32,6 +32,32 @@ class ChapterViewer(QWidget):
         self.setup_ui("leph101.pdf")
 
     def setup_ui(self, pdf_path):
+        main_layout = QVBoxLayout()
+
+        # Top bar with frozen buttons
+        self.home_btn = QPushButton("Home")
+        self.quiz_btn = QPushButton("Quiz")
+        self.home_btn.setFixedSize(80, 30)
+        self.quiz_btn.setFixedSize(80, 30)
+        self.home_btn.clicked.connect(lambda: print("Home"))
+        self.quiz_btn.clicked.connect(lambda: print("Quiz"))
+
+        self.button_layout = QHBoxLayout()
+        self.button_layout.setContentsMargins(0, 0, 0, 0)
+        self.button_layout.setSpacing(10)
+        self.button_layout.addStretch()
+        self.button_layout.addWidget(self.home_btn)
+        self.button_layout.addWidget(self.quiz_btn)
+
+        self.button_widget = QWidget()
+        self.button_widget.setStyleSheet("background-color: white;")
+        self.button_widget.setLayout(self.button_layout)
+
+        button_layout_wrapper = QHBoxLayout()
+        button_layout_wrapper.setContentsMargins(0, 0, 0, 0)
+        button_layout_wrapper.addWidget(self.button_widget)
+        main_layout.addLayout(button_layout_wrapper)
+
         outer_layout = QHBoxLayout()
         outer_layout.setSpacing(0)
         outer_layout.setContentsMargins(0, 0, 0, 0)
@@ -83,25 +109,36 @@ class ChapterViewer(QWidget):
         chat_scroll.setWidget(chat_container)
         chat_layout.addWidget(chat_scroll)
 
-        input_layout = QHBoxLayout()
-        self.input_field = QLineEdit()
+        input_row_layout = QHBoxLayout()
+        self.input_field = QTextEdit()
         self.input_field.setPlaceholderText("Enter the question")
-        self.input_field.returnPressed.connect(self.ask_question)  # Use Enter key
         self.input_field.setMinimumHeight(50)
-        input_layout.addWidget(self.input_field)
+        self.input_field.setMaximumHeight(80)
+        self.input_field.setFixedWidth(400)
+        self.input_field.keyPressEvent = self.handle_key_press
 
-        speak_btn = QPushButton("Speak")
-        speak_btn.clicked.connect(self.speak_question)
-        input_layout.addWidget(speak_btn)
+        self.speak_btn = QPushButton("Speak")
+        self.speak_btn.setFixedSize(80, 30)
+        self.speak_btn.clicked.connect(self.speak_question)
 
-        chat_layout.addLayout(input_layout)
+        input_row_layout.addWidget(self.input_field)
+        input_row_layout.addWidget(self.speak_btn)
+        chat_layout.addLayout(input_row_layout)
 
         outer_layout.addWidget(scroll_area, 3)
         outer_layout.addLayout(chat_layout, 2)
-        self.setLayout(outer_layout)
+
+        main_layout.addLayout(outer_layout)
+        self.setLayout(main_layout)
+
+    def handle_key_press(self, event):
+        if event.key() == Qt.Key.Key_Return and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self.ask_question()
+        else:
+            QTextEdit.keyPressEvent(self.input_field, event)
 
     def ask_question(self):
-        question = self.input_field.text().strip()
+        question = self.input_field.toPlainText().strip()
         if question:
             self.display_message(question, is_user=True)
             self.input_field.clear()
@@ -125,7 +162,7 @@ class ChapterViewer(QWidget):
         msg_box = QHBoxLayout()
         label = QLabel(text)
         label.setWordWrap(True)
-        label.setMaximumWidth(350)
+        label.setMaximumWidth(400)
         label.setStyleSheet(
             "background-color: #DCF8C6; border-radius: 10px; padding: 10px;"
             if is_user else
