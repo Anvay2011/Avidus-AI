@@ -3,10 +3,10 @@ import fitz  # PyMuPDF
 import google.generativeai as genai
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QLabel, QVBoxLayout, QPushButton, QHBoxLayout,
-    QStyleFactory, QProgressBar, QStackedLayout, QSizePolicy, QFrame
+    QStyleFactory, QProgressBar, QStackedLayout, QSizePolicy
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
-from PyQt6.QtGui import QFont, QPalette, QColor
+from PyQt6.QtGui import QFont
 import re
 
 # Gemini API setup
@@ -50,6 +50,8 @@ class QuizApp(QWidget):
 
         self.current_question_index = 0
         self.questions = []
+        self.correct_answers = 0
+        self.wrong_answers = 0
 
         self.stacked_layout = QStackedLayout()
         self.start_screen = QWidget()
@@ -130,12 +132,34 @@ class QuizApp(QWidget):
         self.next_button.clicked.connect(self.next_question)
         layout.addWidget(self.next_button, alignment=Qt.AlignmentFlag.AlignRight)
 
+        # Additional buttons for end screen
+        self.home_button = QPushButton("🏠 Home")
+        self.home_button.setFont(QFont("Segoe UI", 12))
+        self.home_button.setFixedHeight(40)
+        self.home_button.setStyleSheet(self.button_style("#2196F3", "#1976D2"))
+        self.home_button.clicked.connect(lambda: print("Home clicked"))
+        self.home_button.hide()
+
+        self.textbook_button = QPushButton("📖 Textbook")
+        self.textbook_button.setFont(QFont("Segoe UI", 12))
+        self.textbook_button.setFixedHeight(40)
+        self.textbook_button.setStyleSheet(self.button_style("#FF9800", "#F57C00"))
+        self.textbook_button.clicked.connect(lambda: print("Textbook clicked"))
+        self.textbook_button.hide()
+
+        end_buttons_layout = QHBoxLayout()
+        end_buttons_layout.addWidget(self.home_button)
+        end_buttons_layout.addWidget(self.textbook_button)
+        layout.addLayout(end_buttons_layout)
+
         self.quiz_screen.setLayout(layout)
 
     def start_quiz(self):
         self.progress_bar.setVisible(True)
-        self.load_pdf_and_start_thread("leph101.pdf")
+        self.correct_answers = 0
+        self.wrong_answers = 0
         self.current_question_index = 0
+        self.load_pdf_and_start_thread("leph101.pdf")
         self.stacked_layout.setCurrentWidget(self.quiz_screen)
 
     def load_pdf_and_start_thread(self, path):
@@ -198,13 +222,25 @@ class QuizApp(QWidget):
 
     def display_question(self):
         if self.current_question_index >= len(self.questions):
-            self.question_label.setText("✅ Quiz completed!")
+            total = self.correct_answers + self.wrong_answers
+            percent = int((self.correct_answers / total) * 100) if total > 0 else 0
+            self.question_label.setText(
+                f"🎉 Quiz Completed!\n\n✅ Correct: {self.correct_answers}\n❌ Incorrect: {self.wrong_answers}\n📊 Score: {percent}%"
+            )
             for btn in self.option_buttons:
                 btn.hide()
-            self.explanation_label.setText("")
+            self.explanation_label.setText("Thank you for using the Gemini Quiz App!")
             self.progress_label.setText("")
             self.next_button.setEnabled(False)
+
+            # Show final action buttons
+            self.home_button.show()
+            self.textbook_button.show()
             return
+
+        # Hide end buttons when not at end
+        self.home_button.hide()
+        self.textbook_button.hide()
 
         q = self.questions[self.current_question_index]
         self.progress_label.setText(f"Question {self.current_question_index + 1} of {len(self.questions)}")
@@ -230,6 +266,11 @@ class QuizApp(QWidget):
                 btn.setStyleSheet(self.button_style("#C8E6C9", "#81C784"))  # green
             elif btn == sender:
                 btn.setStyleSheet(self.button_style("#FFCDD2", "#E57373"))  # red
+
+        if self.option_buttons[correct_index] == sender:
+            self.correct_answers += 1
+        else:
+            self.wrong_answers += 1
 
         self.explanation_label.setText("📝 Explanation: " + q["explanation"])
         self.next_button.setEnabled(True)

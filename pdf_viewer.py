@@ -1,186 +1,276 @@
-# chapter_viewer.py
 import sys
 import fitz  # PyMuPDF
 import google.generativeai as genai
-import speech_recognition as sr
-import pyttsx3
-
 from PyQt6.QtWidgets import (
-    QApplication, QWidget, QLabel, QVBoxLayout, QScrollArea,
-    QLineEdit, QHBoxLayout, QTextEdit, QPushButton, QFrame
+    QApplication, QWidget, QLabel, QVBoxLayout, QPushButton, QHBoxLayout,
+    QStyleFactory, QProgressBar, QStackedLayout, QSizePolicy
 )
-from PyQt6.QtGui import QPixmap, QImage
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtGui import QFont
+import re
 
-# Configure Gemini API
+# Gemini API setup
 GEMINI_API_KEY = "YOUR_GEMINI_API_KEY"
 genai.configure(api_key=GEMINI_API_KEY)
-model = genai.GenerativeModel("gemini-2.0-flash-lite")
+model = genai.GenerativeModel("gemini-1.5-flash")
 
-# Text-to-speech engine
-engine = pyttsx3.init()
-def speak_text(text):
-    engine.say(text)
-    engine.runAndWait()
+class GeminiThread(QThread):
+    questions_ready = pyqtSignal(list)
+    def __init__(self, text):
+        super().__init__()
+        self.text = text
 
-class ChapterViewer(QWidget):
+    def run(self):
+        try:
+            prompt = (
+                "Generate 10 multiple choice questions based only on the following text.\n"
+                "Format strictly as:\n\n"
+                "Q1: <question text>\n"
+                "A) Option A\n"
+                "B) Option B\n"
+                "C) Option C\n"
+                "D) Option D\n"
+                "Answer: A\n"
+                "Explanation: <short explanation under 100 words>\n\n"
+                f"{self.text[:3000]}"
+            )
+            response = model.generate_content(prompt)
+            print("\n🔍 Gemini raw output:\n", response.text)
+            questions = QuizApp.parse_questions_static(response.text)
+            self.questions_ready.emit(questions)
+        except Exception as e:
+            print("❌ Gemini thread error:", e)
+            self.questions_ready.emit([])
+
+class QuizApp(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Chapter 1: Electric Charges and Fields")
-        self.resize(1200, 800)
-        self.pdf_text = ""
-        self.setup_ui("leph101.pdf")
+        self.setWindowTitle("Gemini Quiz")
+        self.setGeometry(200, 100, 900, 600)
 
-    def setup_ui(self, pdf_path):
-        main_layout = QVBoxLayout()
+        self.current_question_index = 0
+        self.questions = []
+        self.correct_answers = 0
+        self.wrong_answers = 0
 
-        # Top bar with frozen buttons
-        self.home_btn = QPushButton("Home")
-        self.quiz_btn = QPushButton("Quiz")
-        self.home_btn.setFixedSize(80, 30)
-        self.quiz_btn.setFixedSize(80, 30)
-        self.home_btn.clicked.connect(lambda: print("Home"))
-        self.quiz_btn.clicked.connect(lambda: print("Quiz"))
+        self.stacked_layout = QStackedLayout()
+        self.start_screen = QWidget()
+        self.quiz_screen = QWidget()
 
-        self.button_layout = QHBoxLayout()
-        self.button_layout.setContentsMargins(0, 0, 0, 0)
-        self.button_layout.setSpacing(10)
-        self.button_layout.addStretch()
-        self.button_layout.addWidget(self.home_btn)
-        self.button_layout.addWidget(self.quiz_btn)
+        self.setup_start_screen()
+        self.setup_quiz_screen()
 
-        self.button_widget = QWidget()
-        self.button_widget.setStyleSheet("background-color: white;")
-        self.button_widget.setLayout(self.button_layout)
+        self.stacked_layout.addWidget(self.start_screen)
+        self.stacked_layout.addWidget(self.quiz_screen)
+        self.setLayout(self.stacked_layout)
 
-        button_layout_wrapper = QHBoxLayout()
-        button_layout_wrapper.setContentsMargins(0, 0, 0, 0)
-        button_layout_wrapper.addWidget(self.button_widget)
-        main_layout.addLayout(button_layout_wrapper)
+    def setup_start_screen(self):
+        layout = QVBoxLayout()
+        layout.setContentsMargins(80, 60, 80, 60)
 
-        outer_layout = QHBoxLayout()
-        outer_layout.setSpacing(0)
-        outer_layout.setContentsMargins(0, 0, 0, 0)
+        title = QLabel("🧠 Welcome to the Gemini Quiz")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title.setFont(QFont("Segoe UI", 24, QFont.Weight.Bold))
 
-        # Left: PDF Display
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setStyleSheet("background-color: white;")
+        start_button = QPushButton("🚀 Start Quiz")
+        start_button.setStyleSheet(self.button_style())
+        start_button.setFixedHeight(50)
+        start_button.clicked.connect(self.start_quiz)
 
-        content_widget = QWidget()
-        content_layout = QVBoxLayout()
-        content_layout.setSpacing(10)
-        content_layout.setContentsMargins(0, 0, 0, 0)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 0)
+        self.progress_bar.setVisible(False)
 
+        layout.addStretch()
+        layout.addWidget(title)
+        layout.addSpacing(30)
+        layout.addWidget(start_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addSpacing(20)
+        layout.addWidget(self.progress_bar)
+        layout.addStretch()
+
+        self.start_screen.setLayout(layout)
+
+    def setup_quiz_screen(self):
+        layout = QVBoxLayout()
+        layout.setContentsMargins(60, 40, 60, 40)
+        layout.setSpacing(20)
+
+        self.progress_label = QLabel("")
+        self.progress_label.setFont(QFont("Segoe UI", 14))
+        layout.addWidget(self.progress_label)
+
+        self.question_label = QLabel("🔄 Generating questions... Please wait.")
+        self.question_label.setWordWrap(True)
+        self.question_label.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
+        self.question_label.setStyleSheet("background-color: #f5f5f5; padding: 20px; border-radius: 10px;")
+        layout.addWidget(self.question_label)
+
+        self.option_buttons = [QPushButton() for _ in range(4)]
+        options_layout = QVBoxLayout()
+        for btn in self.option_buttons:
+            btn.setFont(QFont("Segoe UI", 14))
+            btn.setStyleSheet(self.button_style())
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            btn.setFixedHeight(50)
+            btn.clicked.connect(self.handle_option_click)
+            btn.setEnabled(False)
+            options_layout.addWidget(btn)
+
+        layout.addLayout(options_layout)
+
+        self.explanation_label = QLabel("")
+        self.explanation_label.setWordWrap(True)
+        self.explanation_label.setFont(QFont("Segoe UI", 13))
+        layout.addWidget(self.explanation_label)
+
+        self.next_button = QPushButton("Next ➡️")
+        self.next_button.setFont(QFont("Segoe UI", 13))
+        self.next_button.setFixedHeight(40)
+        self.next_button.setStyleSheet(self.button_style("#4CAF50", "#388E3C"))
+        self.next_button.setEnabled(False)
+        self.next_button.clicked.connect(self.next_question)
+        layout.addWidget(self.next_button, alignment=Qt.AlignmentFlag.AlignRight)
+
+        self.quiz_screen.setLayout(layout)
+
+    def start_quiz(self):
+        self.progress_bar.setVisible(True)
+        self.correct_answers = 0
+        self.wrong_answers = 0
+        self.current_question_index = 0
+        self.load_pdf_and_start_thread("leph101.pdf")
+        self.stacked_layout.setCurrentWidget(self.quiz_screen)
+
+    def load_pdf_and_start_thread(self, path):
         try:
-            doc = fitz.open(pdf_path)
-            for i, page in enumerate(doc):
-                text = page.get_text()
-                self.pdf_text += text + "\n"
-
-                zoom = 1.0
-                mat = fitz.Matrix(zoom, zoom)
-                pix = page.get_pixmap(matrix=mat)
-                img_bytes = pix.tobytes("png")
-                image = QImage.fromData(img_bytes, "PNG")
-
-                label = QLabel()
-                label.setPixmap(QPixmap.fromImage(image))
-                label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-                content_layout.addWidget(label)
-
+            doc = fitz.open(path)
+            text = "\n".join([page.get_text() for page in doc])
+            print("✅ PDF loaded successfully.")
+            self.thread = GeminiThread(text)
+            self.thread.questions_ready.connect(self.replace_with_gemini_questions)
+            self.thread.start()
         except Exception as e:
-            error_label = QLabel(f"❌ Error loading PDF: {e}")
-            error_label.setStyleSheet("color: red;")
-            content_layout.addWidget(error_label)
+            print("❌ PDF loading failed:", e)
 
-        content_widget.setLayout(content_layout)
-        scroll_area.setWidget(content_widget)
-
-        # Right: Chat Box
-        chat_layout = QVBoxLayout()
-        chat_layout.setSpacing(10)
-
-        self.chat_area = QVBoxLayout()
-        chat_scroll = QScrollArea()
-        chat_container = QWidget()
-        chat_container.setLayout(self.chat_area)
-        chat_scroll.setWidgetResizable(True)
-        chat_scroll.setWidget(chat_container)
-        chat_layout.addWidget(chat_scroll)
-
-        input_row_layout = QHBoxLayout()
-        self.input_field = QTextEdit()
-        self.input_field.setPlaceholderText("Enter the question")
-        self.input_field.setMinimumHeight(50)
-        self.input_field.setMaximumHeight(80)
-        self.input_field.setFixedWidth(400)
-        self.input_field.keyPressEvent = self.handle_key_press
-
-        self.speak_btn = QPushButton("Speak")
-        self.speak_btn.setFixedSize(80, 30)
-        self.speak_btn.clicked.connect(self.speak_question)
-
-        input_row_layout.addWidget(self.input_field)
-        input_row_layout.addWidget(self.speak_btn)
-        chat_layout.addLayout(input_row_layout)
-
-        outer_layout.addWidget(scroll_area, 3)
-        outer_layout.addLayout(chat_layout, 2)
-
-        main_layout.addLayout(outer_layout)
-        self.setLayout(main_layout)
-
-    def handle_key_press(self, event):
-        if event.key() == Qt.Key.Key_Return and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-            self.ask_question()
+    def replace_with_gemini_questions(self, questions):
+        self.progress_bar.setVisible(False)
+        if questions:
+            self.questions = questions
+            print(f"✅ Loaded {len(questions)} questions from Gemini.")
         else:
-            QTextEdit.keyPressEvent(self.input_field, event)
+            self.question_label.setText("❌ Failed to generate questions. Please try again.")
+            for btn in self.option_buttons:
+                btn.hide()
+            self.next_button.setEnabled(False)
+            return
 
-    def ask_question(self):
-        question = self.input_field.toPlainText().strip()
-        if question:
-            self.display_message(question, is_user=True)
-            self.input_field.clear()
-            full_prompt = f"Answer the following question based only on the content of this textbook chapter:\n\n{self.pdf_text}\n\nQuestion: {question}\n\nAnswer in under 100 words and include relevant formulas or examples if needed."
-            response = model.generate_content(full_prompt)
-            answer = response.text.strip().replace("*", "")
-            self.display_message(answer, is_user=False)
+        self.current_question_index = 0
+        self.display_question()
 
-    def speak_question(self):
-        recognizer = sr.Recognizer()
-        with sr.Microphone() as source:
-            try:
-                audio = recognizer.listen(source, timeout=5)
-                text = recognizer.recognize_google(audio)
-                self.input_field.setText(text)
-                self.ask_question()
-            except Exception as e:
-                self.display_message("Speech recognition failed.", is_user=False)
+    @staticmethod
+    def parse_questions_static(text):
+        questions = []
+        blocks = re.split(r'\n\s*\n', text.strip())
+        q = None
 
-    def display_message(self, text, is_user):
-        msg_box = QHBoxLayout()
-        label = QLabel(text)
-        label.setWordWrap(True)
-        label.setMaximumWidth(400)
-        label.setStyleSheet(
-            "background-color: #DCF8C6; border-radius: 10px; padding: 10px;"
-            if is_user else
-            "background-color: #E4E6EB; border-radius: 10px; padding: 10px;"
-        )
+        for block in blocks:
+            lines = block.strip().split('\n')
+            for line in lines:
+                line = line.strip()
+                if re.match(r'^(Q\d*[:.]|[\d]+[.)])', line, re.IGNORECASE):
+                    if q and len(q.get("options", [])) == 4:
+                        questions.append(q)
+                    q = {"question": line, "options": [], "correct": "", "explanation": ""}
+                elif re.match(r'^[ABCD][).]', line):
+                    if q is not None:
+                        q["options"].append(line)
+                elif line.lower().startswith("answer"):
+                    if q is not None:
+                        match = re.search(r'([ABCD])', line.upper())
+                        if match:
+                            q["correct"] = match.group(1)
+                elif line.lower().startswith("explanation"):
+                    if q is not None:
+                        q["explanation"] = line.split(":", 1)[-1].strip()
 
-        if not is_user:
-            speak_btn = QPushButton("🔊")
-            speak_btn.setFixedSize(30, 30)
-            speak_btn.clicked.connect(lambda _, t=text: speak_text(t))
-            msg_box.addWidget(speak_btn)
+        if q and len(q.get("options", [])) == 4:
+            questions.append(q)
 
-        msg_box.addWidget(label)
-        msg_box.setAlignment(Qt.AlignmentFlag.AlignRight if is_user else Qt.AlignmentFlag.AlignLeft)
-        self.chat_area.addLayout(msg_box)
+        print(f"✅ Parsed {len(questions)} questions.")
+        return questions[:10]
+
+    def display_question(self):
+        if self.current_question_index >= len(self.questions):
+            total = self.correct_answers + self.wrong_answers
+            percent = int((self.correct_answers / total) * 100) if total > 0 else 0
+            self.question_label.setText(
+                f"🎉 Quiz Completed!\n\n✅ Correct: {self.correct_answers}\n❌ Incorrect: {self.wrong_answers}\n📊 Score: {percent}%"
+            )
+            for btn in self.option_buttons:
+                btn.hide()
+            self.explanation_label.setText("Thank you for using the Quiz App!")
+            self.progress_label.setText("")
+            self.next_button.setEnabled(False)
+            return
+
+        q = self.questions[self.current_question_index]
+        self.progress_label.setText(f"Question {self.current_question_index + 1} of {len(self.questions)}")
+        self.question_label.setText(q["question"])
+        self.explanation_label.setText("")
+
+        for i, btn in enumerate(self.option_buttons):
+            btn.setText(q["options"][i])
+            btn.setStyleSheet(self.button_style())
+            btn.setEnabled(True)
+            btn.show()
+
+        self.next_button.setEnabled(False)
+
+    def handle_option_click(self):
+        sender = self.sender()
+        q = self.questions[self.current_question_index]
+        correct_index = ord(q["correct"]) - ord("A")
+
+        for i, btn in enumerate(self.option_buttons):
+            btn.setEnabled(False)
+            if i == correct_index:
+                btn.setStyleSheet(self.button_style("#C8E6C9", "#81C784"))  # green
+            elif btn == sender:
+                btn.setStyleSheet(self.button_style("#FFCDD2", "#E57373"))  # red
+
+        if self.option_buttons[correct_index] == sender:
+            self.correct_answers += 1
+        else:
+            self.wrong_answers += 1
+
+        self.explanation_label.setText("📝 Explanation: " + q["explanation"])
+        self.next_button.setEnabled(True)
+
+    def next_question(self):
+        self.current_question_index += 1
+        self.display_question()
+
+    def button_style(self, base="#E0E0E0", hover="#BDBDBD"):
+        return f"""
+            QPushButton {{
+                background-color: {base};
+                border: 1px solid #999;
+                border-radius: 8px;
+                padding: 8px 16px;
+            }}
+            QPushButton:hover {{
+                background-color: {hover};
+            }}
+        """
 
 if __name__ == "__main__":
-    app = QApplication(sys.argv)
-    viewer = ChapterViewer()
-    viewer.show()
-    sys.exit(app.exec())
+    try:
+        app = QApplication(sys.argv)
+        app.setStyle(QStyleFactory.create('Fusion'))
+        print("🚀 Launching Quiz Application...")
+        quiz = QuizApp()
+        quiz.show()
+        sys.exit(app.exec())
+    except Exception as e:
+        print("❌ Application failed to launch:", e)
