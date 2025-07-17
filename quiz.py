@@ -3,9 +3,10 @@ import fitz  # PyMuPDF
 import google.generativeai as genai
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QLabel, QVBoxLayout, QPushButton, QHBoxLayout,
-    QStyleFactory, QProgressBar, QStackedLayout
+    QStyleFactory, QProgressBar, QStackedLayout, QSizePolicy, QFrame
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtGui import QFont, QPalette, QColor
 import re
 
 # Gemini API setup
@@ -45,7 +46,7 @@ class QuizApp(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Gemini Quiz")
-        self.setGeometry(100, 100, 800, 600)
+        self.setGeometry(200, 100, 900, 600)
 
         self.current_question_index = 0
         self.questions = []
@@ -63,18 +64,26 @@ class QuizApp(QWidget):
 
     def setup_start_screen(self):
         layout = QVBoxLayout()
-        title = QLabel("Welcome to the Gemini Quiz")
+        layout.setContentsMargins(80, 60, 80, 60)
+
+        title = QLabel("🧠 Welcome to the Gemini Quiz")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        start_button = QPushButton("Start Quiz")
+        title.setFont(QFont("Segoe UI", 24, QFont.Weight.Bold))
+
+        start_button = QPushButton("🚀 Start Quiz")
+        start_button.setStyleSheet(self.button_style())
+        start_button.setFixedHeight(50)
         start_button.clicked.connect(self.start_quiz)
 
         self.progress_bar = QProgressBar()
-        self.progress_bar.setRange(0, 0)  # Infinite loading
+        self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(False)
 
         layout.addStretch()
         layout.addWidget(title)
-        layout.addWidget(start_button)
+        layout.addSpacing(30)
+        layout.addWidget(start_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addSpacing(20)
         layout.addWidget(self.progress_bar)
         layout.addStretch()
 
@@ -82,32 +91,41 @@ class QuizApp(QWidget):
 
     def setup_quiz_screen(self):
         layout = QVBoxLayout()
+        layout.setContentsMargins(60, 40, 60, 40)
+        layout.setSpacing(20)
+
+        self.progress_label = QLabel("")
+        self.progress_label.setFont(QFont("Segoe UI", 14))
+        layout.addWidget(self.progress_label)
 
         self.question_label = QLabel("🔄 Generating questions... Please wait.")
         self.question_label.setWordWrap(True)
+        self.question_label.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
+        self.question_label.setStyleSheet("background-color: #f5f5f5; padding: 20px; border-radius: 10px;")
         layout.addWidget(self.question_label)
 
         self.option_buttons = [QPushButton() for _ in range(4)]
-        options_layout = QHBoxLayout()
-        left_options = QVBoxLayout()
-        right_options = QVBoxLayout()
-        left_options.addWidget(self.option_buttons[0])
-        left_options.addWidget(self.option_buttons[2])
-        right_options.addWidget(self.option_buttons[1])
-        right_options.addWidget(self.option_buttons[3])
-        options_layout.addLayout(left_options)
-        options_layout.addLayout(right_options)
-
+        options_layout = QVBoxLayout()
         for btn in self.option_buttons:
+            btn.setFont(QFont("Segoe UI", 14))
+            btn.setStyleSheet(self.button_style())
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            btn.setFixedHeight(50)
             btn.clicked.connect(self.handle_option_click)
             btn.setEnabled(False)
+            options_layout.addWidget(btn)
 
         layout.addLayout(options_layout)
 
         self.explanation_label = QLabel("")
+        self.explanation_label.setWordWrap(True)
+        self.explanation_label.setFont(QFont("Segoe UI", 13))
         layout.addWidget(self.explanation_label)
 
-        self.next_button = QPushButton("Next")
+        self.next_button = QPushButton("Next ➡️")
+        self.next_button.setFont(QFont("Segoe UI", 13))
+        self.next_button.setFixedHeight(40)
+        self.next_button.setStyleSheet(self.button_style("#4CAF50", "#388E3C"))
         self.next_button.setEnabled(False)
         self.next_button.clicked.connect(self.next_question)
         layout.addWidget(self.next_button, alignment=Qt.AlignmentFlag.AlignRight)
@@ -184,17 +202,20 @@ class QuizApp(QWidget):
             for btn in self.option_buttons:
                 btn.hide()
             self.explanation_label.setText("")
+            self.progress_label.setText("")
             self.next_button.setEnabled(False)
             return
 
         q = self.questions[self.current_question_index]
+        self.progress_label.setText(f"Question {self.current_question_index + 1} of {len(self.questions)}")
         self.question_label.setText(q["question"])
         self.explanation_label.setText("")
 
         for i, btn in enumerate(self.option_buttons):
             btn.setText(q["options"][i])
-            btn.setStyleSheet("background-color: none")
+            btn.setStyleSheet(self.button_style())
             btn.setEnabled(True)
+            btn.show()
 
         self.next_button.setEnabled(False)
 
@@ -206,16 +227,29 @@ class QuizApp(QWidget):
         for i, btn in enumerate(self.option_buttons):
             btn.setEnabled(False)
             if i == correct_index:
-                btn.setStyleSheet("background-color: lightgreen")
+                btn.setStyleSheet(self.button_style("#C8E6C9", "#81C784"))  # green
             elif btn == sender:
-                btn.setStyleSheet("background-color: lightcoral")
+                btn.setStyleSheet(self.button_style("#FFCDD2", "#E57373"))  # red
 
-        self.explanation_label.setText("Explanation: " + q["explanation"])
+        self.explanation_label.setText("📝 Explanation: " + q["explanation"])
         self.next_button.setEnabled(True)
 
     def next_question(self):
         self.current_question_index += 1
         self.display_question()
+
+    def button_style(self, base="#E0E0E0", hover="#BDBDBD"):
+        return f"""
+            QPushButton {{
+                background-color: {base};
+                border: 1px solid #999;
+                border-radius: 8px;
+                padding: 8px 16px;
+            }}
+            QPushButton:hover {{
+                background-color: {hover};
+            }}
+        """
 
 if __name__ == "__main__":
     try:
