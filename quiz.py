@@ -77,16 +77,40 @@ class QuizApp(QWidget):
         start_button.setFixedHeight(50)
         start_button.clicked.connect(self.start_quiz)
 
+        flashcards_button = QPushButton("📇 Flashcards")
+        flashcards_button.setStyleSheet(self.button_style("#FFEB3B", "#FDD835"))
+        flashcards_button.setFixedHeight(50)
+        flashcards_button.clicked.connect(lambda: print("Flashcards clicked"))
+
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(False)
+
+        # ✅ Additional Home and Textbook buttons on start screen
+        home_button = QPushButton("🏠 Home")
+        home_button.setStyleSheet(self.button_style("#2196F3", "#1976D2"))
+        home_button.setFixedHeight(40)
+        home_button.clicked.connect(lambda: print("Home clicked"))
+
+        textbook_button = QPushButton("📖 Textbook")
+        textbook_button.setStyleSheet(self.button_style("#FF9800", "#F57C00"))
+        textbook_button.setFixedHeight(40)
+        textbook_button.clicked.connect(lambda: print("Textbook clicked"))
+
+        bottom_buttons_layout = QHBoxLayout()
+        bottom_buttons_layout.addWidget(home_button)
+        bottom_buttons_layout.addWidget(textbook_button)
 
         layout.addStretch()
         layout.addWidget(title)
         layout.addSpacing(30)
         layout.addWidget(start_button, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addSpacing(20)
+        layout.addWidget(flashcards_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addSpacing(20)
         layout.addWidget(self.progress_bar)
+        layout.addSpacing(20)
+        layout.addLayout(bottom_buttons_layout)
         layout.addStretch()
 
         self.start_screen.setLayout(layout)
@@ -132,7 +156,7 @@ class QuizApp(QWidget):
         self.next_button.clicked.connect(self.next_question)
         layout.addWidget(self.next_button, alignment=Qt.AlignmentFlag.AlignRight)
 
-        # Additional buttons for end screen
+        # End screen buttons (hidden until quiz ends)
         self.home_button = QPushButton("🏠 Home")
         self.home_button.setFont(QFont("Segoe UI", 12))
         self.home_button.setFixedHeight(40)
@@ -232,13 +256,10 @@ class QuizApp(QWidget):
             self.explanation_label.setText("Thank you for using the Gemini Quiz App!")
             self.progress_label.setText("")
             self.next_button.setEnabled(False)
-
-            # Show final action buttons
             self.home_button.show()
             self.textbook_button.show()
             return
 
-        # Hide end buttons when not at end
         self.home_button.hide()
         self.textbook_button.hide()
 

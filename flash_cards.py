@@ -1,6 +1,5 @@
 import sys
 import os
-import uuid
 import re
 
 from PyQt6.QtWidgets import (
@@ -84,10 +83,17 @@ class FlashcardGenerator(QWidget):
     def setup_ui(self):
         self.layout = QVBoxLayout(self)
 
-        self.info_label = QLabel(
-            "This app will generate 10 flashcards automatically."
-        )
+        self.info_label = QLabel("This app will generate 10 flashcards automatically.")
         self.layout.addWidget(self.info_label)
+
+        # New buttons: Home and Quiz
+        self.home_button = QPushButton("🏠 Home")
+        self.home_button.clicked.connect(lambda: self.handle_nav("Home"))
+        self.layout.addWidget(self.home_button)
+
+        self.quiz_button = QPushButton("📝 Quiz")
+        self.quiz_button.clicked.connect(lambda: self.handle_nav("Quiz"))
+        self.layout.addWidget(self.quiz_button)
 
         self.generate_button = QPushButton("⚡ Generate Flashcards")
         self.generate_button.clicked.connect(self.generate_flashcards)
@@ -107,6 +113,9 @@ class FlashcardGenerator(QWidget):
         self.save_button.clicked.connect(self.save_flashcards_pdf)
         self.save_button.setEnabled(False)
         self.layout.addWidget(self.save_button)
+
+    def handle_nav(self, name):
+        print(f"{name} button pressed")
 
     def generate_flashcards(self):
         pdf_path = os.path.join(os.getcwd(), "leph101.pdf")
