@@ -6,6 +6,7 @@ import google.generativeai as genai
 import speech_recognition as sr
 import pyttsx3
 from fpdf import FPDF
+import pyaudio
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QLabel, QLineEdit, QComboBox, QPushButton, QVBoxLayout, QFormLayout, QHBoxLayout, QTextEdit, QScrollArea, QFileDialog, QMessageBox, QFrame, QStackedWidget, QStyleFactory, QProgressBar, QStackedLayout, QSizePolicy
 )
@@ -502,12 +503,27 @@ class QuizApp(QWidget):
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(False)
 
+        # Home and Textbook buttons for the start screen
+        home_button = QPushButton("🏠 Home")
+        home_button.setStyleSheet(self.button_style("#2196F3", "#1976D2"))
+        home_button.setFixedHeight(40)
+        home_button.clicked.connect(lambda: self.main_window.switch_page("home"))
+        textbook_button = QPushButton("📖 Textbook")
+        textbook_button.setStyleSheet(self.button_style("#FF9800", "#F57C00"))
+        textbook_button.setFixedHeight(40)
+        textbook_button.clicked.connect(lambda: self.main_window.switch_page("pdf_viewer"))
+        bottom_buttons_layout = QHBoxLayout()
+        bottom_buttons_layout.addWidget(home_button)
+        bottom_buttons_layout.addWidget(textbook_button)
+
         layout.addStretch()
         layout.addWidget(title)
         layout.addSpacing(30)
         layout.addWidget(start_button, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addSpacing(20)
         layout.addWidget(self.progress_bar)
+        layout.addSpacing(20)
+        layout.addLayout(bottom_buttons_layout)
         layout.addStretch()
 
         self.start_screen.setLayout(layout)
@@ -627,7 +643,37 @@ class QuizApp(QWidget):
             self.explanation_label.setText("Thank you for using the Gemini Quiz App!")
             self.progress_label.setText("")
             self.next_button.setEnabled(False)
+            # Home and Textbook buttons for the end screen
+            self.home_button = QPushButton("🏠 Home")
+            self.home_button.setFont(QFont("Segoe UI", 12))
+            self.home_button.setFixedHeight(40)
+            self.home_button.setStyleSheet(self.button_style("#2196F3", "#1976D2"))
+            self.home_button.clicked.connect(lambda: self.main_window.switch_page("home"))
+            self.textbook_button = QPushButton("📖 Textbook")
+            self.textbook_button.setFont(QFont("Segoe UI", 12))
+            self.textbook_button.setFixedHeight(40)
+            self.textbook_button.setStyleSheet(self.button_style("#FF9800", "#F57C00"))
+            self.textbook_button.clicked.connect(lambda: self.main_window.switch_page("pdf_viewer"))
+            end_buttons_layout = QHBoxLayout()
+            end_buttons_layout.addWidget(self.home_button)
+            end_buttons_layout.addWidget(self.textbook_button)
+            # Remove any previous end buttons
+            if hasattr(self, 'end_buttons_widget'):
+                self.quiz_screen.layout().removeWidget(self.end_buttons_widget)
+                self.end_buttons_widget.deleteLater()
+            self.end_buttons_widget = QWidget()
+            self.end_buttons_widget.setLayout(end_buttons_layout)
+            self.quiz_screen.layout().addWidget(self.end_buttons_widget)
             return
+        # Remove end buttons if present
+        if hasattr(self, 'end_buttons_widget'):
+            self.quiz_screen.layout().removeWidget(self.end_buttons_widget)
+            self.end_buttons_widget.deleteLater()
+            del self.end_buttons_widget
+        if hasattr(self, 'home_button'):
+            self.home_button.hide()
+        if hasattr(self, 'textbook_button'):
+            self.textbook_button.hide()
         q = self.questions[self.current_question_index]
         self.progress_label.setText(f"Question {self.current_question_index + 1} of {len(self.questions)}")
         self.question_label.setText(q["question"])
@@ -723,4 +769,4 @@ if __name__ == "__main__":
     app.setStyle(QStyleFactory.create('Fusion'))
     window = MainWindow()
     window.show()
-    sys.exit(app.exec()) 
+    sys.exit(app.exec())
