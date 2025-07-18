@@ -23,14 +23,20 @@ chapter_file_map = {
     "Chapter 5: Magnetism and Matter": "leph105.pdf",
     "Chapter 6: Electromagnetic Induction": "leph106.pdf",
     "Chapter 7: Alternating Current": "leph107.pdf",
-    "Chapter 8: Electromagnetic Waves": "leph108.pdf"
+    "Chapter 8: Electromagnetic Waves": "leph108.pdf",
+    "Chapter 9: Ray Optics and Optical Instruments":"leph201.pdf",
+    "Chapter 10: Wave Optics": "leph202.pdf",
+    "Chapter 11: Dual Nature of Radiation and Matter":"leph203.pdf",
+    "Chapter 12: Atoms":"leph204.pdf",
+    "Chapter 13: Nuclei":"leph205.pdf",
+    "Chapter 14: Semiconductor Electronics":"leph206.pdf"
 }
 
 class HomePage(QWidget):
     def __init__(self, main_window):
         super().__init__()
         self.main_window = main_window
-        self.setWindowTitle("Physics Companion")
+        self.setWindowTitle("Avidus.ai")
         self.setFixedSize(600, 600)
         self.setStyleSheet("background-color: #f0f4fa;")
         self.setup_ui()
@@ -39,7 +45,7 @@ class HomePage(QWidget):
         title_font = QFont("Segoe UI", 20, QFont.Weight.Bold)
         label_font = QFont("Segoe UI", 12)
 
-        header = QLabel("\U0001F9EA Welcome to Physics Companion!")
+        header = QLabel("\U0001F9EA Welcome to Avidus.ai")
         header.setFont(title_font)
         header.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.setStyleSheet("margin-bottom: 20px;")
@@ -467,7 +473,7 @@ class QuizApp(QWidget):
     def __init__(self, main_window):
         super().__init__()
         self.main_window = main_window
-        self.setWindowTitle("Gemini Quiz")
+        self.setWindowTitle("Quiz")
         self.setGeometry(200, 100, 900, 600)
 
         self.current_question_index = 0
@@ -640,7 +646,7 @@ class QuizApp(QWidget):
             )
             for btn in self.option_buttons:
                 btn.hide()
-            self.explanation_label.setText("Thank you for using the Gemini Quiz App!")
+            self.explanation_label.setText("Thank you for using the Quiz App!")
             self.progress_label.setText("")
             self.next_button.setEnabled(False)
             # Home and Textbook buttons for the end screen
@@ -723,7 +729,7 @@ class QuizApp(QWidget):
 class MainWindow(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Physics Companion")
+        self.setWindowTitle("Avidus.ai")
         self.selected_pdf = "leph101.pdf"  # Default
         self.stack = QStackedWidget()
         self.home_page = HomePage(self)
