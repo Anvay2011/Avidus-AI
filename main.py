@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtGui import QFont, QPixmap, QImage
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
+import json
 
 # =============== Home Page ===============
 chapter_file_map = {
@@ -428,31 +429,37 @@ class ChapterViewer(QWidget):
 # =============== Quiz ===============
 quiz_gemini_api_key = "YOUR_GEMINI_API_KEY"
 genai.configure(api_key=quiz_gemini_api_key)
-quiz_model = genai.GenerativeModel("gemini-1.5-flash")
+model = genai.GenerativeModel("gemini-1.5-flash")
 
 class GeminiThread(QThread):
     questions_ready = pyqtSignal(list)
+
     def __init__(self, text):
         super().__init__()
         self.text = text
+
     def run(self):
         try:
             prompt = (
-                "Generate 10 multiple choice questions based only on the following text.\n"
-                "Format strictly as:\n\n"
-                "Q1: <question text>\n"
-                "A) Option A\n"
-                "B) Option B\n"
-                "C) Option C\n"
-                "D) Option D\n"
-                "Answer: A\n"
-                "Explanation: <short explanation under 100 words>\n\n"
-                f"{self.text[:3000]}"
+                "Generate exactly 10 multiple choice questions from the text below.\n"
+                "Respond ONLY with a valid JSON array as shown. No explanation, no markdown.\n\n"
+                "[\n"
+                "  {\n"
+                "    \"question\": \"<question text>\",\n"
+                "    \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"],\n"
+                "    \"answer\": \"A\",\n"
+                "    \"explanation\": \"<short explanation under 100 words>\"\n"
+                "  },\n"
+                "  ...\n"
+                "]\n\n"
+                f"TEXT:\n{self.text[:3000]}"
             )
-            response = quiz_model.generate_content(prompt)
+            response = model.generate_content(prompt)
+            print("\n🔍 Gemini raw output:\n", response.text)
             questions = QuizApp.parse_questions_static(response.text)
             self.questions_ready.emit(questions)
         except Exception as e:
+            print("❌ Gemini thread error:", e)
             self.questions_ready.emit([])
 
 class QuizApp(QWidget):
@@ -461,15 +468,19 @@ class QuizApp(QWidget):
         self.main_window = main_window
         self.setWindowTitle("Gemini Quiz")
         self.setGeometry(200, 100, 900, 600)
+
         self.current_question_index = 0
         self.questions = []
         self.correct_answers = 0
         self.wrong_answers = 0
+
         self.stacked_layout = QStackedLayout()
         self.start_screen = QWidget()
         self.quiz_screen = QWidget()
+
         self.setup_start_screen()
         self.setup_quiz_screen()
+
         self.stacked_layout.addWidget(self.start_screen)
         self.stacked_layout.addWidget(self.quiz_screen)
         self.setLayout(self.stacked_layout)
@@ -477,56 +488,45 @@ class QuizApp(QWidget):
     def setup_start_screen(self):
         layout = QVBoxLayout()
         layout.setContentsMargins(80, 60, 80, 60)
+
         title = QLabel("🧠 Welcome to the Gemini Quiz")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setFont(QFont("Segoe UI", 24, QFont.Weight.Bold))
+
         start_button = QPushButton("🚀 Start Quiz")
         start_button.setStyleSheet(self.button_style())
         start_button.setFixedHeight(50)
         start_button.clicked.connect(self.start_quiz)
-        flashcards_button = QPushButton("📇 Flashcards")
-        flashcards_button.setStyleSheet(self.button_style("#FFEB3B", "#FDD835"))
-        flashcards_button.setFixedHeight(50)
-        flashcards_button.clicked.connect(lambda: self.main_window.switch_page("flashcards"))
+
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(False)
-        home_button = QPushButton("🏠 Home")
-        home_button.setStyleSheet(self.button_style("#2196F3", "#1976D2"))
-        home_button.setFixedHeight(40)
-        home_button.clicked.connect(lambda: self.main_window.switch_page("home"))
-        textbook_button = QPushButton("📖 Textbook")
-        textbook_button.setStyleSheet(self.button_style("#FF9800", "#F57C00"))
-        textbook_button.setFixedHeight(40)
-        textbook_button.clicked.connect(lambda: self.main_window.switch_page("pdf_viewer"))
-        bottom_buttons_layout = QHBoxLayout()
-        bottom_buttons_layout.addWidget(home_button)
-        bottom_buttons_layout.addWidget(textbook_button)
+
         layout.addStretch()
         layout.addWidget(title)
         layout.addSpacing(30)
         layout.addWidget(start_button, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addSpacing(20)
-        layout.addWidget(flashcards_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        layout.addSpacing(20)
         layout.addWidget(self.progress_bar)
-        layout.addSpacing(20)
-        layout.addLayout(bottom_buttons_layout)
         layout.addStretch()
+
         self.start_screen.setLayout(layout)
 
     def setup_quiz_screen(self):
         layout = QVBoxLayout()
         layout.setContentsMargins(60, 40, 60, 40)
         layout.setSpacing(20)
+
         self.progress_label = QLabel("")
         self.progress_label.setFont(QFont("Segoe UI", 14))
         layout.addWidget(self.progress_label)
+
         self.question_label = QLabel("🔄 Generating questions... Please wait.")
         self.question_label.setWordWrap(True)
         self.question_label.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
         self.question_label.setStyleSheet("background-color: #f5f5f5; padding: 20px; border-radius: 10px;")
         layout.addWidget(self.question_label)
+
         self.option_buttons = [QPushButton() for _ in range(4)]
         options_layout = QVBoxLayout()
         for btn in self.option_buttons:
@@ -537,11 +537,14 @@ class QuizApp(QWidget):
             btn.clicked.connect(self.handle_option_click)
             btn.setEnabled(False)
             options_layout.addWidget(btn)
+
         layout.addLayout(options_layout)
+
         self.explanation_label = QLabel("")
         self.explanation_label.setWordWrap(True)
         self.explanation_label.setFont(QFont("Segoe UI", 13))
         layout.addWidget(self.explanation_label)
+
         self.next_button = QPushButton("Next ➡️")
         self.next_button.setFont(QFont("Segoe UI", 13))
         self.next_button.setFixedHeight(40)
@@ -549,22 +552,7 @@ class QuizApp(QWidget):
         self.next_button.setEnabled(False)
         self.next_button.clicked.connect(self.next_question)
         layout.addWidget(self.next_button, alignment=Qt.AlignmentFlag.AlignRight)
-        self.home_button = QPushButton("🏠 Home")
-        self.home_button.setFont(QFont("Segoe UI", 12))
-        self.home_button.setFixedHeight(40)
-        self.home_button.setStyleSheet(self.button_style("#2196F3", "#1976D2"))
-        self.home_button.clicked.connect(lambda: self.main_window.switch_page("home"))
-        self.home_button.hide()
-        self.textbook_button = QPushButton("📖 Textbook")
-        self.textbook_button.setFont(QFont("Segoe UI", 12))
-        self.textbook_button.setFixedHeight(40)
-        self.textbook_button.setStyleSheet(self.button_style("#FF9800", "#F57C00"))
-        self.textbook_button.clicked.connect(lambda: self.main_window.switch_page("pdf_viewer"))
-        self.textbook_button.hide()
-        end_buttons_layout = QHBoxLayout()
-        end_buttons_layout.addWidget(self.home_button)
-        end_buttons_layout.addWidget(self.textbook_button)
-        layout.addLayout(end_buttons_layout)
+
         self.quiz_screen.setLayout(layout)
 
     def start_quiz(self):
@@ -573,9 +561,13 @@ class QuizApp(QWidget):
         self.wrong_answers = 0
         self.current_question_index = 0
         pdf_path = os.path.join(os.getcwd(), self.main_window.selected_pdf)
+        self.load_pdf_and_start_thread(pdf_path)
+
+    def load_pdf_and_start_thread(self, path):
         try:
-            doc = fitz.open(pdf_path)
+            doc = fitz.open(path)
             text = "\n".join([page.get_text() for page in doc])
+            print("✅ PDF loaded successfully.")
             self.thread = GeminiThread(text)
             self.thread.questions_ready.connect(self.replace_with_gemini_questions)
             self.thread.start()
@@ -587,42 +579,41 @@ class QuizApp(QWidget):
         self.progress_bar.setVisible(False)
         if questions:
             self.questions = questions
+            print(f"✅ Loaded {len(questions)} questions from Gemini.")
         else:
             self.question_label.setText("❌ Failed to generate questions. Please try again.")
             for btn in self.option_buttons:
                 btn.hide()
             self.next_button.setEnabled(False)
             return
+
         self.current_question_index = 0
         self.display_question()
 
     @staticmethod
     def parse_questions_static(text):
-        questions = []
-        blocks = re.split(r'\n\s*\n', text.strip())
-        q = None
-        for block in blocks:
-            lines = block.strip().split('\n')
-            for line in lines:
-                line = line.strip()
-                if re.match(r'^(Q\d*[:.]|[\d]+[.)])', line, re.IGNORECASE):
-                    if q and len(q.get("options", [])) == 4:
-                        questions.append(q)
-                    q = {"question": line, "options": [], "correct": "", "explanation": ""}
-                elif re.match(r'^[ABCD][).]', line):
-                    if q is not None:
-                        q["options"].append(line)
-                elif line.lower().startswith("answer"):
-                    if q is not None:
-                        match = re.search(r'([ABCD])', line.upper())
-                        if match:
-                            q["correct"] = match.group(1)
-                elif line.lower().startswith("explanation"):
-                    if q is not None:
-                        q["explanation"] = line.split(":", 1)[-1].strip()
-        if q and len(q.get("options", [])) == 4:
-            questions.append(q)
-        return questions[:10]
+        try:
+            json_match = re.search(r'\[.*\]', text, re.DOTALL)
+            if json_match:
+                json_text = json_match.group(0)
+                data = json.loads(json_text)
+                questions = []
+                for item in data:
+                    questions.append({
+                        "question": item.get("question", ""),
+                        "options": item.get("options", []),
+                        "correct": item.get("answer", ""),
+                        "explanation": item.get("explanation", "")
+                    })
+                print(f"✅ Parsed {len(questions)} questions from JSON.")
+                return questions[:10]
+            else:
+                print("❌ No JSON array found in Gemini output.")
+                return []
+        except Exception as e:
+            print("❌ JSON parsing failed:", e)
+            print("🔍 Gemini raw output for debugging:\n", text)
+            return []
 
     def display_question(self):
         if self.current_question_index >= len(self.questions):
@@ -636,11 +627,7 @@ class QuizApp(QWidget):
             self.explanation_label.setText("Thank you for using the Gemini Quiz App!")
             self.progress_label.setText("")
             self.next_button.setEnabled(False)
-            self.home_button.show()
-            self.textbook_button.show()
             return
-        self.home_button.hide()
-        self.textbook_button.hide()
         q = self.questions[self.current_question_index]
         self.progress_label.setText(f"Question {self.current_question_index + 1} of {len(self.questions)}")
         self.question_label.setText(q["question"])
@@ -655,13 +642,13 @@ class QuizApp(QWidget):
     def handle_option_click(self):
         sender = self.sender()
         q = self.questions[self.current_question_index]
-        correct_index = ord(q["correct"]) - ord("A")
+        correct_index = ord(q["correct"].upper()) - ord("A")
         for i, btn in enumerate(self.option_buttons):
             btn.setEnabled(False)
             if i == correct_index:
-                btn.setStyleSheet(self.button_style("#C8E6C9", "#81C784"))
+                btn.setStyleSheet(self.button_style("#C8E6C9", "#81C784"))  # green
             elif btn == sender:
-                btn.setStyleSheet(self.button_style("#FFCDD2", "#E57373"))
+                btn.setStyleSheet(self.button_style("#FFCDD2", "#E57373"))  # red
         if self.option_buttons[correct_index] == sender:
             self.correct_answers += 1
         else:
