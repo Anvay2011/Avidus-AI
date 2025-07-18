@@ -190,35 +190,89 @@ class FlashcardGenerator(QWidget):
         super().__init__()
         self.main_window = main_window
         self.setWindowTitle("📘 Flashcard Generator")
-        self.resize(600, 600)
+        self.resize(700, 700)
         self.flashcards = []
         self.setup_ui()
 
     def setup_ui(self):
         self.layout = QVBoxLayout(self)
-        self.info_label = QLabel("This app will generate 10 flashcards automatically.")
+        self.layout.setContentsMargins(20, 20, 20, 20)
+        self.layout.setSpacing(15)
+
+        # Header
+        header = QLabel("📝 Flashcard Generator")
+        header.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
+        header.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        header.setStyleSheet("color: #0078d7;")
+        self.layout.addWidget(header)
+
+        # Toolbar buttons
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(10)
+
+        home_button = QPushButton("🏠 Home")
+        home_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        home_button.setStyleSheet(self.button_style("#2196F3", "#1976D2"))
+        home_button.clicked.connect(lambda: self.main_window.switch_page("home"))
+        toolbar.addWidget(home_button)
+
+        quiz_button = QPushButton("📝 Quiz")
+        quiz_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        quiz_button.setStyleSheet(self.button_style("#4CAF50", "#388E3C"))
+        quiz_button.clicked.connect(lambda: self.main_window.switch_page("quiz"))
+        toolbar.addWidget(quiz_button)
+
+        generate_button = QPushButton("⚡ Generate")
+        generate_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        generate_button.setStyleSheet(self.button_style("#FF9800", "#F57C00"))
+        generate_button.clicked.connect(self.generate_flashcards)
+        toolbar.addWidget(generate_button)
+
+        save_button = QPushButton("💾 Save PDF")
+        save_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_button.setStyleSheet(self.button_style("#9C27B0", "#7B1FA2"))
+        save_button.clicked.connect(self.save_flashcards_pdf)
+        save_button.setEnabled(False)
+        toolbar.addWidget(save_button)
+
+        self.save_button = save_button  # to enable later
+
+        self.layout.addLayout(toolbar)
+
+        # Info label
+        self.info_label = QLabel("This app will generate exactly 10 flashcards automatically.")
+        self.info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.layout.addWidget(self.info_label)
-        self.home_button = QPushButton("🏠 Home")
-        self.home_button.clicked.connect(lambda: self.main_window.switch_page("home"))
-        self.layout.addWidget(self.home_button)
-        self.quiz_button = QPushButton("📝 Quiz")
-        self.quiz_button.clicked.connect(lambda: self.main_window.switch_page("quiz"))
-        self.layout.addWidget(self.quiz_button)
-        self.generate_button = QPushButton("⚡ Generate Flashcards")
-        self.generate_button.clicked.connect(self.generate_flashcards)
-        self.layout.addWidget(self.generate_button)
+
+        # Loading label
         self.loading_label = QLabel("")
+        self.loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.layout.addWidget(self.loading_label)
+
+        # Flashcards scroll area
         self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
         self.flashcard_container = QWidget()
         self.flashcard_layout = QVBoxLayout(self.flashcard_container)
-        self.scroll_area.setWidgetResizable(True)
+        self.flashcard_layout.setSpacing(15)
+        self.flashcard_layout.setContentsMargins(10, 10, 10, 10)
         self.scroll_area.setWidget(self.flashcard_container)
         self.layout.addWidget(self.scroll_area)
-        self.save_button = QPushButton("💾 Save Flashcards PDF")
-        self.save_button.clicked.connect(self.save_flashcards_pdf)
-        self.save_button.setEnabled(False)
-        self.layout.addWidget(self.save_button)
+
+    def button_style(self, base, hover):
+        return f"""
+            QPushButton {{
+                background-color: {base};
+                color: white;
+                border: none;
+                border-radius: 10px;
+                padding: 8px 16px;
+                font-weight: bold;
+            }}
+            QPushButton:hover {{
+                background-color: {hover};
+            }}
+        """
 
     def generate_flashcards(self):
         pdf_path = os.path.join(os.getcwd(), self.main_window.selected_pdf)
@@ -253,29 +307,47 @@ class FlashcardGenerator(QWidget):
             self.loading_label.setText("")
 
     def display_flashcards(self):
+        # Clear previous
         for i in reversed(range(self.flashcard_layout.count())):
             widget = self.flashcard_layout.itemAt(i).widget()
             if widget:
                 widget.setParent(None)
-        for q, a in self.flashcards:
-            q_label = QLabel(f"Q: {q}")
-            a_label = QLabel(f"A: {a}")
-            q_label.setStyleSheet("font-weight: bold; margin-bottom: 5px;")
+
+        for idx, (q, a) in enumerate(self.flashcards, start=1):
             card = QWidget()
-            card_layout = QVBoxLayout()
+            card_layout = QVBoxLayout(card)
+            card_layout.setContentsMargins(15, 15, 15, 15)
+            card_layout.setSpacing(10)
+
+            q_label = QLabel(f"Q{idx}: {q}")
+            q_label.setWordWrap(True)
+            q_label.setStyleSheet("font-weight: bold; font-size: 14px; color: #333333;")
+
+            a_label = QLabel(f"A{idx}: {a}")
+            a_label.setWordWrap(True)
+            a_label.setStyleSheet("background-color: #f0f0f0; border-radius: 8px; padding: 8px;")
+
             card_layout.addWidget(q_label)
             card_layout.addWidget(a_label)
-            card.setLayout(card_layout)
-            card.setStyleSheet(
-                """
-                background: white;
-                border: 1px solid #ccc;
-                padding: 10px;
-                border-radius: 6px;
-                margin-bottom: 10px;
-                """
-            )
+
+            card.setStyleSheet("""
+                QWidget {
+                    background-color: white;
+                    border: 1px solid #cccccc;
+                    border-radius: 12px;
+                }
+            """)
+            card.setGraphicsEffect(self.shadow_effect())
+
             self.flashcard_layout.addWidget(card)
+
+    def shadow_effect(self):
+        from PyQt6.QtWidgets import QGraphicsDropShadowEffect
+        shadow = QGraphicsDropShadowEffect()
+        shadow.setBlurRadius(15)
+        shadow.setOffset(0, 4)
+        shadow.setColor(Qt.GlobalColor.gray)
+        return shadow
 
     def save_flashcards_pdf(self):
         output_path, _ = QFileDialog.getSaveFileName(self, "Save Flashcards PDF", "flashcards.pdf", "PDF Files (*.pdf)")
