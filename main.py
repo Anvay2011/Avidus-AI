@@ -37,7 +37,7 @@ class HomePage(QWidget):
         super().__init__()
         self.main_window = main_window
         self.setWindowTitle("Avidus.ai")
-        self.setFixedSize(600, 600)
+        self.setFixedSize(1000, 600)
         self.setStyleSheet("background-color: #f0f4fa;")
         self.setup_ui()
 
