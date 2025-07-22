@@ -189,151 +189,137 @@ class FlashcardGenerator(QWidget):
     def __init__(self, main_window):
         super().__init__()
         self.main_window = main_window
-        self.setWindowTitle("📒 Comprehensive Notes Generator")
-        self.resize(700, 700)
-        self.notes = ""
+        self.setWindowTitle("📝 Notes & Flashcards")
+        self.resize(800, 600)
+        self.notes_text = ""
+        self.flashcards = []
         self.setup_ui()
 
     def setup_ui(self):
-        self.layout = QVBoxLayout(self)
-        self.layout.setContentsMargins(20, 20, 20, 20)
-        self.layout.setSpacing(15)
+        layout = QVBoxLayout(self)
 
-        header = QLabel("📒 Comprehensive Notes Generator")
-        header.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
-        header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        header.setStyleSheet("color: #0078d7;")
-        self.layout.addWidget(header)
+        self.info_label = QLabel("Click Generate to create notes and flashcards.")
+        layout.addWidget(self.info_label)
 
-        # Toolbar buttons
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(10)
+        self.generate_button = QPushButton("⚡ Generate Notes & Flashcards")
+        self.generate_button.clicked.connect(self.generate_content)
+        layout.addWidget(self.generate_button)
 
-        home_button = QPushButton("🏠 Home")
-        home_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        home_button.setStyleSheet(self.button_style("#2196F3", "#1976D2"))
-        home_button.clicked.connect(lambda: self.main_window.switch_page("home"))
-        toolbar.addWidget(home_button)
-
-        generate_button = QPushButton("⚡ Generate Notes")
-        generate_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        generate_button.setStyleSheet(self.button_style("#FF9800", "#F57C00"))
-        generate_button.clicked.connect(self.generate_notes)
-        toolbar.addWidget(generate_button)
-
-        save_button = QPushButton("💾 Save PDF")
-        save_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        save_button.setStyleSheet(self.button_style("#9C27B0", "#7B1FA2"))
-        save_button.clicked.connect(self.save_notes_pdf)
-        save_button.setEnabled(False)
-        toolbar.addWidget(save_button)
-
-        self.save_button = save_button
-
-        self.layout.addLayout(toolbar)
+        self.home_button = QPushButton("🏠 Home")
+        self.home_button.clicked.connect(lambda: self.main_window.switch_page("home"))
+        layout.addWidget(self.home_button)
 
         self.loading_label = QLabel("")
-        self.loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.layout.addWidget(self.loading_label)
+        layout.addWidget(self.loading_label)
 
-        # Notes display
-        self.scroll_area = QScrollArea()
-        self.scroll_area.setWidgetResizable(True)
-        self.notes_container = QWidget()
-        self.notes_layout = QVBoxLayout(self.notes_container)
-        self.notes_layout.setContentsMargins(10, 10, 10, 10)
-        self.scroll_area.setWidget(self.notes_container)
-        self.layout.addWidget(self.scroll_area)
+        self.notes_display = QTextEdit()
+        self.notes_display.setReadOnly(True)
+        layout.addWidget(self.notes_display)
 
-    def button_style(self, base, hover):
-        return f"""
-            QPushButton {{
-                background-color: {base};
-                color: white;
-                border: none;
-                border-radius: 10px;
-                padding: 8px 16px;
-                font-weight: bold;
-            }}
-            QPushButton:hover {{
-                background-color: {hover};
-            }}
-        """
+        self.flashcard_area = QScrollArea()
+        self.flashcard_widget = QWidget()
+        self.flashcard_layout = QVBoxLayout(self.flashcard_widget)
+        self.flashcard_area.setWidgetResizable(True)
+        self.flashcard_area.setWidget(self.flashcard_widget)
+        layout.addWidget(self.flashcard_area)
 
-    def generate_notes(self):
+        self.save_pdf_button = QPushButton("💾 Save Notes + Flashcards PDF")
+        self.save_pdf_button.clicked.connect(self.save_pdf)
+        self.save_pdf_button.setEnabled(False)
+        layout.addWidget(self.save_pdf_button)
+
+    def generate_content(self):
         pdf_path = os.path.join(os.getcwd(), self.main_window.selected_pdf)
         if not os.path.isfile(pdf_path):
-            QMessageBox.critical(self, "Error", f"'{self.main_window.selected_pdf}' not found in:\n{os.getcwd()}")
+            QMessageBox.critical(self, "Error", f"'{self.main_window.selected_pdf}' not found.")
             return
-        self.loading_label.setText("⏳ Generating notes, please wait...")
+
+        self.loading_label.setText("⏳ Generating, please wait...")
         QApplication.processEvents()
+
         try:
             text = extract_text_from_pdf(pdf_path)
-            prompt = (
-                "You are a helpful note-taking assistant.\n"
-                "Generate COMPREHENSIVE NOTES summarising the MOST IMPORTANT POINTS from the chapter below.\n"
-                "Structure them clearly with headings, subheadings, bullet points, and important formulas.\n"
-                "Keep it concise yet detailed enough for quick revision.\n\n"
-                f"Chapter Text:\n{text}"
+
+            # Generate notes
+            notes_prompt = f"""
+            You are a helpful study assistant. Generate structured, concise notes based on the following:
+
+            Text:
+            {text}
+            """
+            notes_response = flashcard_model.generate_content(notes_prompt)
+            self.notes_text = notes_response.text.strip()
+            star_remover = self.notes_text 
+            hashtag_reover = star_remover.replace("#","")
+            self.notes_display.setText(hashtag_reover.replace("**",""))
+
+            # Generate flashcards
+            flashcard_prompt = (
+                "You are a helpful flashcard generator. Generate EXACTLY 10 flashcards.\n"
+                "Each must be in this format:\n"
+                "Question: [your question]\n"
+                "Answer: [your answer]\n"
+                "Do NOT include any extra text, headers, or explanations.\n\n"
+                f"Text:\n{text}"
             )
-            # Use Gemini 2.5-flash-lite
-            notes_model = genai.GenerativeModel("gemini-2.0-flash-lite")
-            response = notes_model.generate_content(prompt)
-            hashtag_remove = response.text
-            star_Remove = hashtag_remove.replace("#","")
-            self.notes = star_Remove.replace("**","")
-            self.display_notes()
-            if self.notes:
-                self.save_button.setEnabled(True)
-            else:
-                QMessageBox.warning(self, "No Notes", "No notes were generated.\nCheck the raw response in your terminal.")
-                self.save_button.setEnabled(False)
+            flashcard_response = flashcard_model.generate_content(flashcard_prompt)
+            self.flashcards = parse_flashcards(flashcard_response.text)
+
+            self.display_flashcards()
+            if self.flashcards:
+                self.save_pdf_button.setEnabled(True)
         except Exception as e:
             QMessageBox.critical(self, "Error", str(e))
-            self.save_button.setEnabled(False)
         finally:
             self.loading_label.setText("")
 
-    def display_notes(self):
-        # Clear previous
-        for i in reversed(range(self.notes_layout.count())):
-            widget = self.notes_layout.itemAt(i).widget()
+    def display_flashcards(self):
+        for i in reversed(range(self.flashcard_layout.count())):
+            widget = self.flashcard_layout.itemAt(i).widget()
             if widget:
                 widget.setParent(None)
 
-        notes_label = QLabel(self.notes)
-        notes_label.setWordWrap(True)
-        notes_label.setStyleSheet("""
-            background-color: #f9f9f9;
-            border: 1px solid #cccccc;
-            border-radius: 10px;
-            padding: 15px;
-            font-size: 13px;
-        """)
-        self.notes_layout.addWidget(notes_label)
+        for q, a in self.flashcards:
+            q_label = QLabel(f"Q: {q}")
+            a_label = QLabel(f"A: {a}")
+            q_label.setStyleSheet("font-weight: bold; margin-bottom: 5px;")
+            card = QWidget()
+            card_layout = QVBoxLayout()
+            card_layout.addWidget(q_label)
+            card_layout.addWidget(a_label)
+            card.setLayout(card_layout)
+            card.setStyleSheet("""
+                background: white;
+                border: 1px solid #ccc;
+                padding: 10px;
+                border-radius: 6px;
+                margin-bottom: 10px;
+            """)
+            self.flashcard_layout.addWidget(card)
 
-    def save_notes_pdf(self):
-        output_path, _ = QFileDialog.getSaveFileName(self, "Save Notes PDF", "chapter_notes.pdf", "PDF Files (*.pdf)")
-        if output_path:
-            try:
-                self.create_notes_pdf(self.notes, output_path)
-                QMessageBox.information(self, "Success", f"Notes PDF saved to:\n{output_path}")
-            except Exception as e:
-                QMessageBox.critical(self, "Error", str(e))
+    def save_pdf(self):
+        output_path, _ = QFileDialog.getSaveFileName(self, "Save PDF", "notes_flashcards.pdf", "PDF Files (*.pdf)")
+        if not output_path:
+            return
 
-    def create_notes_pdf(self, notes_text, output_path):
-        pdf = FPDF(format='A4')
-        pdf.add_page()
-        pdf.set_auto_page_break(auto=True, margin=15)
+        try:
+            pdf = FPDF(format='A4')
+            pdf.add_font("DejaVu", "", "DejaVuSans.ttf", uni=True)
+            pdf.set_font("DejaVu", size=12)
+            pdf.add_page()
+            pdf.multi_cell(0, 10, self.notes_text)
 
-        # Add Unicode font
-        pdf.add_font('DejaVu', '', 'DejaVuSans.ttf', uni=True)
-        pdf.set_font('DejaVu', '', 12)
+            for i, (q, a) in enumerate(self.flashcards):
+                pdf.ln(5)
+                pdf.set_font("DejaVu", style="", size=12)
+                pdf.multi_cell(0, 10, f"Q{i+1}: {q}")
+                pdf.set_font("DejaVu", style="", size=12)
+                pdf.multi_cell(0, 10, f"A{i+1}: {a}")
 
-        lines = notes_text.split('\n')
-        for line in lines:
-            pdf.multi_cell(0, 10, line)
-        pdf.output(output_path)
+            pdf.output(output_path)
+            QMessageBox.information(self, "Saved", f"PDF saved to:\n{output_path}")
+        except Exception as e:
+            QMessageBox.critical(self, "Error", str(e))
 
 # =============== PDF Viewer ===============
 pdfviewer_gemini_api_key = "YOUR_GEMINI_API_KEY"
