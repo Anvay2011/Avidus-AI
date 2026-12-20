@@ -1,3 +1,6 @@
+import os
+from dotenv import load_dotenv
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 import sys
 import os
 import re
@@ -145,8 +148,8 @@ class HomePage(QWidget):
         self.main_window.switch_page("pdf_viewer")
 
 # =============== Flashcard Generator ===============
-genai.configure(api_key="YOUR_GEMINI_API_KEY")
-flashcard_model = genai.GenerativeModel("gemini-2.0-flash-lite")
+genai.configure(api_key=os.environ.get("GEMINI_API_KEY", ""))
+flashcard_model = genai.GenerativeModel("gemini-3.5-flash-lite")
 
 def extract_text_from_pdf(pdf_path):
     text = ""
@@ -322,9 +325,9 @@ class FlashcardGenerator(QWidget):
             QMessageBox.critical(self, "Error", str(e))
 
 # =============== PDF Viewer ===============
-pdfviewer_gemini_api_key = "YOUR_GEMINI_API_KEY"
+pdfviewer_gemini_api_key = os.environ.get("GEMINI_API_KEY", "")
 genai.configure(api_key=pdfviewer_gemini_api_key)
-pdfviewer_model = genai.GenerativeModel("gemini-2.0-flash-lite")
+pdfviewer_model = genai.GenerativeModel("gemini-3.5-flash-lite")
 engine = pyttsx3.init()
 def speak_text(text):
     engine.say(text)
@@ -469,9 +472,9 @@ class ChapterViewer(QWidget):
         self.chat_area.addLayout(msg_box)
 
 # =============== Quiz ===============
-quiz_gemini_api_key = "YOUR_GEMINI_API_KEY"
+quiz_gemini_api_key = os.environ.get("GEMINI_API_KEY", "")
 genai.configure(api_key=quiz_gemini_api_key)
-model = genai.GenerativeModel("gemini-1.5-flash")
+model = genai.GenerativeModel("gemini-3.5-flash-lite")
 
 class GeminiThread(QThread):
     questions_ready = pyqtSignal(list)

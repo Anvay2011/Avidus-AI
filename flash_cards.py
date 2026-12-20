@@ -1,3 +1,6 @@
+import os
+from dotenv import load_dotenv
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 import sys
 import os
 import re
@@ -20,8 +23,8 @@ from fpdf import FPDF
 import google.generativeai as genai
 
 # =============== Gemini API Setup ===============
-genai.configure(api_key="YOUR_GEMINI_API_KEY")
-model = genai.GenerativeModel("gemini-2.0-flash-lite")
+genai.configure(api_key=os.environ.get("GEMINI_API_KEY", ""))
+model = genai.GenerativeModel("gemini-3.5-flash-lite")
 
 # =============== PDF Text Extraction with fitz (PyMuPDF) ===============
 def extract_text_from_pdf(pdf_path):

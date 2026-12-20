@@ -1,3 +1,6 @@
+import os
+from dotenv import load_dotenv
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 import sys
 import fitz  # PyMuPDF
 import google.generativeai as genai
@@ -11,9 +14,9 @@ import re
 import json
 
 # Gemini API setup
-GEMINI_API_KEY = "YOUR_GEMINI_API_KEY"
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 genai.configure(api_key=GEMINI_API_KEY)
-model = genai.GenerativeModel("gemini-1.5-flash")
+model = genai.GenerativeModel("gemini-3.5-flash-lite")
 
 
 class GeminiThread(QThread):

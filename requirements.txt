@@ -1,0 +1,8 @@
+PyQt6
+PyMuPDF
+google-generativeai
+SpeechRecognition
+pyttsx3
+fpdf
+pyaudio
+python-dotenv
