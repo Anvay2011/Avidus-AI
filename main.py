@@ -1,21 +1,59 @@
-import os
-from dotenv import load_dotenv
-load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
-import sys
+import json
 import os
 import re
-import fitz  # PyMuPDF
-import google.generativeai as genai
-import speech_recognition as sr
+import sys
+
+import pymupdf
 import pyttsx3
+import speech_recognition as sr
+from dotenv import load_dotenv
 from fpdf import FPDF
-import pyaudio
+from google import genai
 from PyQt6.QtWidgets import (
-    QApplication, QWidget, QLabel, QLineEdit, QComboBox, QPushButton, QVBoxLayout, QFormLayout, QHBoxLayout, QTextEdit, QScrollArea, QFileDialog, QMessageBox, QFrame, QStackedWidget, QStyleFactory, QProgressBar, QStackedLayout, QSizePolicy
+    QApplication, QWidget, QLabel, QLineEdit, QComboBox, QPushButton, QVBoxLayout, QFormLayout, QHBoxLayout, QTextEdit, QScrollArea, QFileDialog, QMessageBox, QStackedWidget, QStyleFactory, QProgressBar, QStackedLayout, QSizePolicy
 )
 from PyQt6.QtGui import QFont, QPixmap, QImage
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
-import json
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(APP_DIR, ".env"))
+
+# =============== Gemini ===============
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+def ask_gemini(prompt):
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("Add your GEMINI_API_KEY to the .env file first (see the README).")
+    client = genai.Client(api_key=api_key)
+    response = client.models.generate_content(model=GEMINI_MODEL, contents=prompt)
+    if not response.text:
+        raise RuntimeError("Gemini sent back an empty answer. Please try again.")
+    return response.text
+
+class Worker(QThread):
+    """Runs slow work in the background so the window doesn't freeze."""
+    succeeded = pyqtSignal(object)
+    failed = pyqtSignal(str)
+    running = set()  # keeps a worker alive if its page is closed before it ends
+
+    def __init__(self, work, on_success, on_failure):
+        super().__init__()
+        self.work = work
+        self.succeeded.connect(on_success)
+        self.failed.connect(on_failure)
+        self.finished.connect(self.forget)
+        Worker.running.add(self)
+        self.start()
+
+    def run(self):
+        try:
+            self.succeeded.emit(self.work())
+        except Exception as e:
+            self.failed.emit(str(e))
+
+    def forget(self):
+        Worker.running.discard(self)
 
 # =============== Home Page ===============
 chapter_file_map = {
@@ -148,12 +186,9 @@ class HomePage(QWidget):
         self.main_window.switch_page("pdf_viewer")
 
 # =============== Flashcard Generator ===============
-genai.configure(api_key=os.environ.get("GEMINI_API_KEY", ""))
-flashcard_model = genai.GenerativeModel("gemini-3.5-flash-lite")
-
 def extract_text_from_pdf(pdf_path):
     text = ""
-    doc = fitz.open(pdf_path)
+    doc = pymupdf.open(pdf_path)
     for page in doc:
         text += page.get_text()
     return text
@@ -163,30 +198,6 @@ def parse_flashcards(text):
     matches = re.findall(pattern, text, re.DOTALL | re.IGNORECASE)
     flashcards = [(q.strip(), a.strip()) for q, a in matches]
     return flashcards[:10]
-
-def create_flashcard_pdf(flashcards, output_path):
-    pdf = FPDF(format='A4')
-    pdf.add_font("DejaVu", "", "DejaVuSans.ttf", uni=True)
-    pdf.add_font("DejaVu", "", "DejaVuSans-Bold.ttf", uni=True)
-    width, height = 210, 297
-    box_height = height / 4
-    pdf.add_page()
-    for i, (question, _) in enumerate(flashcards):
-        y_position = (i % 4) * box_height
-        if i > 0 and i % 4 == 0:
-            pdf.add_page()
-        pdf.set_xy(10, y_position + 10)
-        pdf.set_font("DejaVu", "", 14)
-        pdf.multi_cell(w=190, h=10, txt=f"Q{i + 1}: {question}", border=1)
-    pdf.add_page()
-    for i, (_, answer) in enumerate(flashcards):
-        y_position = (i % 4) * box_height
-        if i > 0 and i % 4 == 0:
-            pdf.add_page()
-        pdf.set_xy(10, y_position + 10)
-        pdf.set_font("DejaVu", "", 12)
-        pdf.multi_cell(w=190, h=10, txt=f"A{i + 1}: {answer}", border=1)
-    pdf.output(output_path)
 
 class FlashcardGenerator(QWidget):
     def __init__(self, main_window):
@@ -232,49 +243,50 @@ class FlashcardGenerator(QWidget):
         layout.addWidget(self.save_pdf_button)
 
     def generate_content(self):
-        pdf_path = os.path.join(os.getcwd(), self.main_window.selected_pdf)
+        pdf_path = os.path.join(APP_DIR, self.main_window.selected_pdf)
         if not os.path.isfile(pdf_path):
             QMessageBox.critical(self, "Error", f"'{self.main_window.selected_pdf}' not found.")
             return
 
         self.loading_label.setText("⏳ Generating, please wait...")
-        QApplication.processEvents()
+        self.generate_button.setEnabled(False)
+        Worker(lambda: self.write_notes_and_flashcards(pdf_path), self.show_content, self.show_error)
 
-        try:
-            text = extract_text_from_pdf(pdf_path)
+    @staticmethod
+    def write_notes_and_flashcards(pdf_path):
+        text = extract_text_from_pdf(pdf_path)
 
-            # Generate notes
-            notes_prompt = f"""
-            You are a helpful study assistant. Generate structured, concise notes based on the following:
+        notes = ask_gemini(f"""
+        You are a helpful study assistant. Generate structured, concise notes based on the following:
 
-            Text:
-            {text}
-            """
-            notes_response = flashcard_model.generate_content(notes_prompt)
-            self.notes_text = notes_response.text.strip()
-            star_remover = self.notes_text 
-            hashtag_reover = star_remover.replace("#","")
-            self.notes_display.setText(hashtag_reover.replace("**",""))
+        Text:
+        {text}
+        """)
 
-            # Generate flashcards
-            flashcard_prompt = (
-                "You are a helpful flashcard generator. Generate EXACTLY 10 flashcards.\n"
-                "Each must be in this format:\n"
-                "Question: [your question]\n"
-                "Answer: [your answer]\n"
-                "Do NOT include any extra text, headers, or explanations.\n\n"
-                f"Text:\n{text}"
-            )
-            flashcard_response = flashcard_model.generate_content(flashcard_prompt)
-            self.flashcards = parse_flashcards(flashcard_response.text)
+        flashcards = ask_gemini(
+            "You are a helpful flashcard generator. Generate EXACTLY 10 flashcards.\n"
+            "Each must be in this format:\n"
+            "Question: [your question]\n"
+            "Answer: [your answer]\n"
+            "Do NOT include any extra text, headers, or explanations.\n\n"
+            f"Text:\n{text}"
+        )
+        return notes.strip().replace("#", "").replace("**", ""), parse_flashcards(flashcards)
 
-            self.display_flashcards()
-            if self.flashcards:
-                self.save_pdf_button.setEnabled(True)
-        except Exception as e:
-            QMessageBox.critical(self, "Error", str(e))
-        finally:
-            self.loading_label.setText("")
+    def show_content(self, content):
+        self.notes_text, self.flashcards = content
+        self.notes_display.setText(self.notes_text)
+        self.display_flashcards()
+        self.save_pdf_button.setEnabled(bool(self.flashcards))
+        self.finish_loading()
+
+    def show_error(self, message):
+        self.finish_loading()
+        QMessageBox.critical(self, "Error", message)
+
+    def finish_loading(self):
+        self.loading_label.setText("")
+        self.generate_button.setEnabled(True)
 
     def display_flashcards(self):
         for i in reversed(range(self.flashcard_layout.count())):
@@ -307,17 +319,19 @@ class FlashcardGenerator(QWidget):
 
         try:
             pdf = FPDF(format='A4')
-            pdf.add_font("DejaVu", "", "DejaVuSans.ttf", uni=True)
+            pdf.add_font("DejaVu", "", os.path.join(APP_DIR, "DejaVuSans.ttf"))
+            pdf.add_font("DejaVu", "B", os.path.join(APP_DIR, "DejaVuSans-Bold.ttf"))
+            next_line = {"new_x": "LMARGIN", "new_y": "NEXT"}
             pdf.set_font("DejaVu", size=12)
             pdf.add_page()
-            pdf.multi_cell(0, 10, self.notes_text)
+            pdf.multi_cell(0, 10, self.notes_text, **next_line)
 
             for i, (q, a) in enumerate(self.flashcards):
                 pdf.ln(5)
+                pdf.set_font("DejaVu", style="B", size=12)
+                pdf.multi_cell(0, 10, f"Q{i+1}: {q}", **next_line)
                 pdf.set_font("DejaVu", style="", size=12)
-                pdf.multi_cell(0, 10, f"Q{i+1}: {q}")
-                pdf.set_font("DejaVu", style="", size=12)
-                pdf.multi_cell(0, 10, f"A{i+1}: {a}")
+                pdf.multi_cell(0, 10, f"A{i+1}: {a}", **next_line)
 
             pdf.output(output_path)
             QMessageBox.information(self, "Saved", f"PDF saved to:\n{output_path}")
@@ -325,13 +339,16 @@ class FlashcardGenerator(QWidget):
             QMessageBox.critical(self, "Error", str(e))
 
 # =============== PDF Viewer ===============
-pdfviewer_gemini_api_key = os.environ.get("GEMINI_API_KEY", "")
-genai.configure(api_key=pdfviewer_gemini_api_key)
-pdfviewer_model = genai.GenerativeModel("gemini-3.5-flash-lite")
-engine = pyttsx3.init()
 def speak_text(text):
+    engine = pyttsx3.init()
     engine.say(text)
     engine.runAndWait()
+
+def listen_for_question():
+    recognizer = sr.Recognizer()
+    with sr.Microphone() as source:
+        audio = recognizer.listen(source, timeout=5, phrase_time_limit=20)
+    return recognizer.recognize_google(audio)
 
 class ChapterViewer(QWidget):
     def __init__(self, main_window):
@@ -378,13 +395,13 @@ class ChapterViewer(QWidget):
         content_layout.setSpacing(10)
         content_layout.setContentsMargins(0, 0, 0, 0)
         try:
-            pdf_path = os.path.join(os.getcwd(), self.main_window.selected_pdf)
-            doc = fitz.open(pdf_path)
+            pdf_path = os.path.join(APP_DIR, self.main_window.selected_pdf)
+            doc = pymupdf.open(pdf_path)
             for i, page in enumerate(doc):
                 text = page.get_text()
                 self.pdf_text += text + "\n"
                 zoom = 1.0
-                mat = fitz.Matrix(zoom, zoom)
+                mat = pymupdf.Matrix(zoom, zoom)
                 pix = page.get_pixmap(matrix=mat)
                 img_bytes = pix.tobytes("png")
                 image = QImage.fromData(img_bytes, "PNG")
@@ -437,20 +454,38 @@ class ChapterViewer(QWidget):
             self.display_message(question, is_user=True)
             self.input_field.clear()
             full_prompt = f"Answer the following question based only on the content of this textbook chapter:\n\n{self.pdf_text}\n\nQuestion: {question}\n\nAnswer in under 100 words and include relevant formulas or examples if needed."
-            response = pdfviewer_model.generate_content(full_prompt)
-            answer = response.text.strip().replace("*", "")
-            self.display_message(answer, is_user=False)
+            Worker(lambda: ask_gemini(full_prompt), self.show_answer, self.show_error)
+
+    def show_answer(self, answer):
+        self.display_message(answer.strip().replace("*", ""), is_user=False)
+
+    def show_error(self, message):
+        self.display_message(f"❌ {message}", is_user=False)
 
     def speak_question(self):
-        recognizer = sr.Recognizer()
-        with sr.Microphone() as source:
-            try:
-                audio = recognizer.listen(source, timeout=5)
-                text = recognizer.recognize_google(audio)
-                self.input_field.setText(text)
-                self.ask_question()
-            except Exception as e:
-                self.display_message("Speech recognition failed.", is_user=False)
+        self.speak_btn.setEnabled(False)
+        self.speak_btn.setText("Listening")
+        Worker(listen_for_question, self.use_spoken_question, self.speech_failed)
+
+    def use_spoken_question(self, text):
+        self.reset_speak_button()
+        self.input_field.setText(text)
+        self.ask_question()
+
+    def speech_failed(self, message):
+        self.reset_speak_button()
+        print("❌ Speech recognition error:", message)
+        self.display_message("Speech recognition failed. Check that a microphone and PyAudio are available.", is_user=False)
+
+    def reset_speak_button(self):
+        self.speak_btn.setEnabled(True)
+        self.speak_btn.setText("Speak")
+
+    def read_aloud(self, text):
+        try:
+            speak_text(text)
+        except Exception as e:
+            self.show_error(f"Read-aloud isn't available: {e}")
 
     def display_message(self, text, is_user):
         msg_box = QHBoxLayout()
@@ -465,47 +500,51 @@ class ChapterViewer(QWidget):
         if not is_user:
             speak_btn = QPushButton("🔊")
             speak_btn.setFixedSize(30, 30)
-            speak_btn.clicked.connect(lambda _, t=text: speak_text(t))
+            speak_btn.clicked.connect(lambda _, t=text: self.read_aloud(t))
             msg_box.addWidget(speak_btn)
         msg_box.addWidget(label)
         msg_box.setAlignment(Qt.AlignmentFlag.AlignRight if is_user else Qt.AlignmentFlag.AlignLeft)
         self.chat_area.addLayout(msg_box)
 
 # =============== Quiz ===============
-quiz_gemini_api_key = os.environ.get("GEMINI_API_KEY", "")
-genai.configure(api_key=quiz_gemini_api_key)
-model = genai.GenerativeModel("gemini-3.5-flash-lite")
+def write_quiz(pdf_path):
+    prompt = (
+        "Generate exactly 10 multiple choice questions from the text below.\n"
+        "Cover the whole text, not only its beginning.\n"
+        "Respond ONLY with a valid JSON array as shown. No explanation, no markdown.\n\n"
+        "[\n"
+        "  {\n"
+        "    \"question\": \"<question text>\",\n"
+        "    \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"],\n"
+        "    \"answer\": \"A\",\n"
+        "    \"explanation\": \"<short explanation under 100 words>\"\n"
+        "  },\n"
+        "  ...\n"
+        "]\n\n"
+        f"TEXT:\n{extract_text_from_pdf(pdf_path)}"
+    )
+    questions = parse_questions(ask_gemini(prompt))
+    if not questions:
+        raise RuntimeError("Gemini's questions could not be read. Please try again.")
+    return questions
 
-class GeminiThread(QThread):
-    questions_ready = pyqtSignal(list)
-
-    def __init__(self, text):
-        super().__init__()
-        self.text = text
-
-    def run(self):
-        try:
-            prompt = (
-                "Generate exactly 10 multiple choice questions from the text below.\n"
-                "Respond ONLY with a valid JSON array as shown. No explanation, no markdown.\n\n"
-                "[\n"
-                "  {\n"
-                "    \"question\": \"<question text>\",\n"
-                "    \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"],\n"
-                "    \"answer\": \"A\",\n"
-                "    \"explanation\": \"<short explanation under 100 words>\"\n"
-                "  },\n"
-                "  ...\n"
-                "]\n\n"
-                f"TEXT:\n{self.text[:3000]}"
-            )
-            response = model.generate_content(prompt)
-            print("\n🔍 Gemini raw output:\n", response.text)
-            questions = QuizApp.parse_questions_static(response.text)
-            self.questions_ready.emit(questions)
-        except Exception as e:
-            print("❌ Gemini thread error:", e)
-            self.questions_ready.emit([])
+def parse_questions(text):
+    json_match = re.search(r'\[.*\]', text, re.DOTALL)
+    if not json_match:
+        return []
+    questions = []
+    for item in json.loads(json_match.group(0)):
+        options = item.get("options", [])
+        correct = str(item.get("answer", "")).strip().upper()[:1]
+        if len(options) != 4 or correct not in ("A", "B", "C", "D"):
+            continue  # a question that can't be shown or scored
+        questions.append({
+            "question": item.get("question", ""),
+            "options": options,
+            "correct": correct,
+            "explanation": item.get("explanation", "")
+        })
+    return questions[:10]
 
 class QuizApp(QWidget):
     def __init__(self, main_window):
@@ -538,10 +577,10 @@ class QuizApp(QWidget):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setFont(QFont("Segoe UI", 24, QFont.Weight.Bold))
 
-        start_button = QPushButton("🚀 Start Quiz")
-        start_button.setStyleSheet(self.button_style())
-        start_button.setFixedHeight(50)
-        start_button.clicked.connect(self.start_quiz)
+        self.start_button = QPushButton("🚀 Start Quiz")
+        self.start_button.setStyleSheet(self.button_style())
+        self.start_button.setFixedHeight(50)
+        self.start_button.clicked.connect(self.start_quiz)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 0)
@@ -563,7 +602,7 @@ class QuizApp(QWidget):
         layout.addStretch()
         layout.addWidget(title)
         layout.addSpacing(30)
-        layout.addWidget(start_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.start_button, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addSpacing(20)
         layout.addWidget(self.progress_bar)
         layout.addSpacing(20)
@@ -581,7 +620,7 @@ class QuizApp(QWidget):
         self.progress_label.setFont(QFont("Segoe UI", 14))
         layout.addWidget(self.progress_label)
 
-        self.question_label = QLabel("🔄 Generating questions... Please wait.")
+        self.question_label = QLabel("")
         self.question_label.setWordWrap(True)
         self.question_label.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
         self.question_label.setStyleSheet("background-color: #f5f5f5; padding: 20px; border-radius: 10px;")
@@ -616,64 +655,27 @@ class QuizApp(QWidget):
         self.quiz_screen.setLayout(layout)
 
     def start_quiz(self):
+        pdf_path = os.path.join(APP_DIR, self.main_window.selected_pdf)
+        self.start_button.setEnabled(False)
         self.progress_bar.setVisible(True)
+        Worker(lambda: write_quiz(pdf_path), self.show_quiz, self.show_error)
+
+    def show_quiz(self, questions):
+        self.questions = questions
         self.correct_answers = 0
         self.wrong_answers = 0
         self.current_question_index = 0
-        pdf_path = os.path.join(os.getcwd(), self.main_window.selected_pdf)
-        self.load_pdf_and_start_thread(pdf_path)
-
-    def load_pdf_and_start_thread(self, path):
-        try:
-            doc = fitz.open(path)
-            text = "\n".join([page.get_text() for page in doc])
-            print("✅ PDF loaded successfully.")
-            self.thread = GeminiThread(text)
-            self.thread.questions_ready.connect(self.replace_with_gemini_questions)
-            self.thread.start()
-            self.stacked_layout.setCurrentWidget(self.quiz_screen)
-        except Exception as e:
-            self.question_label.setText(f"❌ PDF loading failed: {e}")
-
-    def replace_with_gemini_questions(self, questions):
-        self.progress_bar.setVisible(False)
-        if questions:
-            self.questions = questions
-            print(f"✅ Loaded {len(questions)} questions from Gemini.")
-        else:
-            self.question_label.setText("❌ Failed to generate questions. Please try again.")
-            for btn in self.option_buttons:
-                btn.hide()
-            self.next_button.setEnabled(False)
-            return
-
-        self.current_question_index = 0
+        self.finish_loading()
+        self.stacked_layout.setCurrentWidget(self.quiz_screen)
         self.display_question()
 
-    @staticmethod
-    def parse_questions_static(text):
-        try:
-            json_match = re.search(r'\[.*\]', text, re.DOTALL)
-            if json_match:
-                json_text = json_match.group(0)
-                data = json.loads(json_text)
-                questions = []
-                for item in data:
-                    questions.append({
-                        "question": item.get("question", ""),
-                        "options": item.get("options", []),
-                        "correct": item.get("answer", ""),
-                        "explanation": item.get("explanation", "")
-                    })
-                print(f"✅ Parsed {len(questions)} questions from JSON.")
-                return questions[:10]
-            else:
-                print("❌ No JSON array found in Gemini output.")
-                return []
-        except Exception as e:
-            print("❌ JSON parsing failed:", e)
-            print("🔍 Gemini raw output for debugging:\n", text)
-            return []
+    def show_error(self, message):
+        self.finish_loading()
+        QMessageBox.critical(self, "Quiz", f"The quiz could not be made.\n\n{message}")
+
+    def finish_loading(self):
+        self.progress_bar.setVisible(False)
+        self.start_button.setEnabled(True)
 
     def display_question(self):
         if self.current_question_index >= len(self.questions):

@@ -4,7 +4,7 @@ A desktop study app for the NCERT Class 12 Physics syllabus. Pick a chapter and 
 
 **Winner, Cybernautica** (July 2025), the inter-school tech competition hosted by National Public School HSR Layout.
 
-> Built in five days, 17–22 July 2025, for the competition. Published to GitHub in December 2026.
+> Built 17–22 July 2025 for the competition. The Gemini library and models were updated in December 2026. Published to GitHub in December 2026.
 
 <p align="center"><img src="docs/images/home.png" width="49%" alt="Avidus.ai home screen"> <img src="docs/images/pdf_viewer.png" width="49%" alt="Chapter viewer with the question box"></p>
 <p align="center"><sub>Home screen and chapter viewer.</sub></p>
@@ -19,23 +19,26 @@ A desktop study app for the NCERT Class 12 Physics syllabus. Pick a chapter and 
 
 ## How it's built
 
-| Screen | File | What it does |
+The whole app is one file, `main.py`:
+
+| Screen | Class | What it does |
 |---|---|---|
-| Home | `home_page.py` | Chapter list and navigation |
-| Chapter viewer | `pdf_viewer.py` | Renders the NCERT PDF (PyMuPDF), answers questions about the chapter with Gemini, voice in and read-aloud out |
-| Flashcards | `flash_cards.py` | Extracts the chapter text, asks Gemini for question/answer pairs, exports them as a PDF |
-| Quiz | `quiz.py` | Gemini writes multiple-choice questions in a background thread; the app scores your answers |
-| App shell | `main.py` | One window that combines all the screens |
+| Home | `HomePage` | Chapter list and navigation |
+| Chapter viewer | `ChapterViewer` | Renders the NCERT PDF (PyMuPDF), answers questions about the chapter with Gemini, voice in and read-aloud out |
+| Notes and flashcards | `FlashcardGenerator` | Gemini writes notes and 10 question/answer cards from the chapter, saved together as a PDF |
+| Quiz | `QuizApp` | Gemini writes multiple-choice questions from the whole chapter; the app scores your answers |
+
+Gemini and the microphone run in background threads, so the window stays responsive.
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Tech
 
-Python, PyQt6, PyMuPDF, Google Gemini API, SpeechRecognition, pyttsx3, FPDF.
+Python, PyQt6, PyMuPDF, Google Gemini API, SpeechRecognition, pyttsx3, fpdf2.
 
 ## Setup
 
-1. `pip install -r requirements.txt`
+1. `pip install -r requirements.txt`. To ask questions by voice, also `pip install pyaudio` (needs PortAudio: `brew install portaudio` on a Mac, `apt install portaudio19-dev` on Ubuntu). Read-aloud on Linux needs `espeak-ng`.
 2. Get a Gemini API key from Google AI Studio, copy `.env.example` to `.env` and put the key in it
 3. Download the free NCERT Class 12 Physics chapter PDFs (`leph101.pdf` … `leph206.pdf`) from [ncert.nic.in](https://ncert.nic.in/textbook.php) into the app folder. They aren't included here because they're NCERT's copyright.
 4. `python main.py`
